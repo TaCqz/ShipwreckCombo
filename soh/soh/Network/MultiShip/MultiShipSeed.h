@@ -56,6 +56,22 @@ struct ShopPrice {
     int price = 0;
 };
 
+// One gossip-stone hint (F-053, seed schema v5). The engine classifies + assigns; this client
+// rebuilds a Rando::Hint from it (see MultiShip_BuildGossipHints) and the unchanged gossip-stone
+// display path renders it. Only the fields relevant to `type` are meaningful. `type` values match
+// the engine's SeedFile::GossipHintType: 0 junk, 1 WOTH, 2 foolish, 3 item, 4 item->area, 5 trial.
+struct GossipHint {
+    int stoneWorld = 0;  // which world's gossip-stone set this hint is on
+    int stone = 0;       // RandomizerCheck of the RC_*_GOSSIP_STONE
+    int type = 0;        // GossipHintType
+    int area = 0;        // RandomizerCheckArea (WOTH / foolish / item->area target area)
+    int check = 0;       // RandomizerCheck (item hint's location)
+    int item = 0;        // RandomizerGet (item / item->area hint)
+    int world = 0;       // world the area/location is in (owner-label reference)
+    int itemWorld = 0;   // world that owns `item`
+    int arg = 0;         // junk text index (0..70) / required trial count
+};
+
 // The deserialized v3 seed + this client's place in it. A copy is returned by
 // Snapshot() (for saving) and pushed by LoadFromSnapshot() (on load).
 struct Data {
@@ -67,6 +83,7 @@ struct Data {
     std::vector<Placement> placements;
     std::vector<Setting> settings;
     std::vector<ShopPrice> shopPrices;  // shuffled shop slot prices (shopsanity; empty if off)
+    std::vector<GossipHint> gossipHints; // per-gossip-stone hints (F-053; empty if No Hints)
 };
 
 // --- Seed-info (non-locking) — learned from the server's multiworld_seed_info push.

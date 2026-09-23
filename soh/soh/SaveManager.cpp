@@ -467,6 +467,23 @@ void SaveManager::SaveMultiship(SaveContext* saveContext, int sectionID, bool fu
         });
     });
 
+    // F-053: the per-gossip-stone hints, so the gossip stones show the same hints across reloads
+    // (MultiShip_BuildGossipHints rebuilds them from this store on load). Empty when No Hints.
+    SaveManager::Instance->SaveData("gossipHintCount", (uint32_t)d.gossipHints.size());
+    SaveManager::Instance->SaveArray("gossipHints", d.gossipHints.size(), [&](size_t i) {
+        SaveManager::Instance->SaveStruct("", [&]() {
+            SaveManager::Instance->SaveData("stoneWorld", d.gossipHints[i].stoneWorld);
+            SaveManager::Instance->SaveData("stone", d.gossipHints[i].stone);
+            SaveManager::Instance->SaveData("type", d.gossipHints[i].type);
+            SaveManager::Instance->SaveData("area", d.gossipHints[i].area);
+            SaveManager::Instance->SaveData("check", d.gossipHints[i].check);
+            SaveManager::Instance->SaveData("item", d.gossipHints[i].item);
+            SaveManager::Instance->SaveData("world", d.gossipHints[i].world);
+            SaveManager::Instance->SaveData("itemWorld", d.gossipHints[i].itemWorld);
+            SaveManager::Instance->SaveData("arg", d.gossipHints[i].arg);
+        });
+    });
+
     // F-040: the checks we've already collected in our world. This is the idempotency guard
     // so each check grants/reports exactly once across reloads and reconnects.
     std::vector<int> collected = MultiShipSeed::GetCollected();
@@ -527,6 +544,25 @@ void SaveManager::LoadMultiship() {
         SaveManager::Instance->LoadStruct("", [&]() {
             SaveManager::Instance->LoadData("check", d.shopPrices[i].check);
             SaveManager::Instance->LoadData("price", d.shopPrices[i].price);
+        });
+    });
+
+    // F-053: restore the per-gossip-stone hints (missing in older saves -> empty, so the gossip
+    // stones fall back to vanilla text). Must land in `d` before LoadFromSnapshot below.
+    uint32_t gossipHintCount = 0;
+    SaveManager::Instance->LoadData("gossipHintCount", gossipHintCount, (uint32_t)0);
+    d.gossipHints.resize(gossipHintCount);
+    SaveManager::Instance->LoadArray("gossipHints", gossipHintCount, [&](size_t i) {
+        SaveManager::Instance->LoadStruct("", [&]() {
+            SaveManager::Instance->LoadData("stoneWorld", d.gossipHints[i].stoneWorld);
+            SaveManager::Instance->LoadData("stone", d.gossipHints[i].stone);
+            SaveManager::Instance->LoadData("type", d.gossipHints[i].type);
+            SaveManager::Instance->LoadData("area", d.gossipHints[i].area);
+            SaveManager::Instance->LoadData("check", d.gossipHints[i].check);
+            SaveManager::Instance->LoadData("item", d.gossipHints[i].item);
+            SaveManager::Instance->LoadData("world", d.gossipHints[i].world);
+            SaveManager::Instance->LoadData("itemWorld", d.gossipHints[i].itemWorld);
+            SaveManager::Instance->LoadData("arg", d.gossipHints[i].arg);
         });
     });
 

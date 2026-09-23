@@ -92,10 +92,11 @@ struct Reader {
     }
 };
 
-// The client understands v3 (no shop prices) and v4 (adds the shopsanity price table). The
-// server currently emits v4; older v3 blobs still load (with an empty price table).
+// The client understands v3 (no shop prices), v4 (adds the shopsanity price table) and v5 (adds
+// the F-053 gossip-stone hint table). The server currently emits v5; older blobs still load
+// (with the newer trailing tables empty).
 constexpr uint32_t kSeedVersionMin = 3;
-constexpr uint32_t kSeedVersionMax = 4;
+constexpr uint32_t kSeedVersionMax = 5;
 
 } // namespace
 
@@ -137,7 +138,7 @@ bool DeserializeSeedFromBase64(const std::string& base64, int worldId, std::stri
     }
     uint32_t version = r.u32();
     if (version < kSeedVersionMin || version > kSeedVersionMax) {
-        err = "unsupported version " + std::to_string(version) + " (expected 3 or 4)";
+        err = "unsupported version " + std::to_string(version) + " (expected 3-5)";
         return false;
     }
 
@@ -185,6 +186,27 @@ bool DeserializeSeedFromBase64(const std::string& base64, int worldId, std::stri
         }
     }
 
+    // gossipHintCount:u16 | per hint: stoneWorld:u8, stone:u16, type:u8, area:u16, check:u16,
+    // item:u16, world:u8, itemWorld:u8, arg:u16   (v5+, F-053; empty on a v3/v4 blob)
+    uint16_t gossipHintCount = 0;
+    if (version >= 5) {
+        gossipHintCount = r.u16();
+        d.gossipHints.reserve(gossipHintCount);
+        for (uint16_t h = 0; h < gossipHintCount && r.ok; ++h) {
+            GossipHint gh;
+            gh.stoneWorld = r.u8();
+            gh.stone = r.u16();
+            gh.type = r.u8();
+            gh.area = r.u16();
+            gh.check = r.u16();
+            gh.item = r.u16();
+            gh.world = r.u8();
+            gh.itemWorld = r.u8();
+            gh.arg = r.u16();
+            d.gossipHints.push_back(gh);
+        }
+    }
+
     if (!r.ok) {
         err = "truncated / malformed seed payload";
         return false;
@@ -203,8 +225,9 @@ bool DeserializeSeedFromBase64(const std::string& base64, int worldId, std::stri
         // restores the persisted flag for an existing file).
         gStartStateApplied = false;
     }
-    SPDLOG_INFO("[MultiShip] Deserialized v{} seed {} (worldId {}, {} players, {} placements, {} settings, {} shop prices)",
-                (int)version, sid, worldId, (int)numWorlds, (int)placementCount, (int)settingCount, (int)shopPriceCount);
+    SPDLOG_INFO("[MultiShip] Deserialized v{} seed {} (worldId {}, {} players, {} placements, {} settings, {} shop prices, {} gossip hints)",
+                (int)version, sid, worldId, (int)numWorlds, (int)placementCount, (int)settingCount, (int)shopPriceCount,
+                (int)gossipHintCount);
     return true;
 }
 

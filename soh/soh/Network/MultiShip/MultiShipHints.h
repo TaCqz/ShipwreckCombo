@@ -23,6 +23,14 @@
 // Populate the Context's static-hint objects for the 17 in-scope hint-givers from the store.
 void MultiShip_BuildStaticHints();
 
+// F-053 — populate the Context's gossip-stone hint objects (the 40 RH_*_GOSSIP_STONE slots) from
+// the v5 gossip-hint block in the store, cross-world aware. The engine did the classification +
+// distribution; this only rebuilds each shipped hint as a Rando::Hint (reusing the same template
+// plumbing as the static hints) so the unchanged gossip-stone display path renders it. Called
+// from MultiShip_ApplyPlacementsToContext right after MultiShip_BuildStaticHints. No-op for a seed
+// with no hints (Gossip Stone Hints = No Hints).
+void MultiShip_BuildGossipHints();
+
 // Owner-aware display name of the item physically placed at our-world check `check` (used by
 // "forward" hints — the ones that reveal the item at a fixed reward check). A foreign item is
 // labelled "<Player>'s <item>" (F-037 style). Falls back to the check's vanilla item when the

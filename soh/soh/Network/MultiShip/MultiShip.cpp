@@ -344,6 +344,13 @@ static int MultiShip_CopyHonoredSettingsToContext() {
         RSK_WARP_SONG_HINTS, RSK_SCRUB_TEXT_HINT,
         RSK_KAK_10_SKULLS_HINT, RSK_KAK_20_SKULLS_HINT, RSK_KAK_30_SKULLS_HINT,
         RSK_KAK_40_SKULLS_HINT, RSK_KAK_50_SKULLS_HINT,
+        // F-053 — Gossip Stone Hints. The engine generated the hints (shipped in the v5 block) and
+        // rebuilt as Rando::Hint objects by MultiShip_BuildGossipHints; these three still reach the
+        // Context so (a) RSK_GOSSIP_STONE_HINTS drives the GossipStoneHints.cpp registration COND
+        // (!= No Hints) + the in-textbox reveal gate (Need Nothing / Stone of Agony / Mask of Truth),
+        // and (b) clarity/distribution are self-consistent (the builder pins clarity to Clear like
+        // the static hints). No placement effect.
+        RSK_GOSSIP_STONE_HINTS, RSK_HINT_CLARITY, RSK_HINT_DISTRIBUTION,
     };
     int copied = 0;
     for (const auto& s : d.settings) {
@@ -482,6 +489,13 @@ static void MultiShip_ApplyPlacementsToContext() {
     // (StaticHints.cpp reads these via RAND_GET_HINT). Re-registration of those hooks against the
     // now-correct settings is re-asserted from the OnLoadGame hook via ShipInit::Init("IS_RANDO").
     MultiShip_BuildStaticHints();
+
+    // F-053: build the per-gossip-stone hint objects for our world from the v5 hint block (WOTH /
+    // foolish / item / item->area / junk / trial), cross-world aware. Same store→Context→builder
+    // pattern as the static hints above; the unchanged GossipStoneHints.cpp path renders them
+    // (its {"IS_RANDO"} registration re-asserts here, and its COND reads the copied
+    // RSK_GOSSIP_STONE_HINTS). No-op when the seed carries no hints (No Hints).
+    MultiShip_BuildGossipHints();
 
     // Diagnostic (F-045): dump the dungeon-item modes the live Context actually holds AFTER the
     // settings copy, so multiship.log shows whether the synced reward/key settings reached the game

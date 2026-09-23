@@ -97,6 +97,27 @@ CustomMessage MsItemArea(const MultiShipSeed::Data& d, int item) {
     return CustomMessage("%g" + p + "%w's world", "%g" + p + "%ws Welt", "le monde de %g" + p + "%w");
 }
 
+// The engine's SeedFile::GossipHintType (v5 block). Kept in lockstep with the MultiShip repo.
+enum MsGossipType { MS_GHT_JUNK = 0, MS_GHT_WOTH = 1, MS_GHT_FOOLISH = 2, MS_GHT_ITEM = 3,
+                    MS_GHT_ITEM_AREA = 4, MS_GHT_TRIAL = 5 };
+
+// Cross-world-aware region name for a WOTH / foolish / item->area hint. `area` is a
+// RandomizerCheckArea; in our world it's the static English region name (rcAreaNames, same source
+// as MsItemArea), and in another player's world it's that name tagged with the owner so a
+// cross-world area hint is unambiguous ("<Player>'s <area>").
+CustomMessage MsAreaName(const MultiShipSeed::Data& d, int area, int world) {
+    RandomizerCheckArea rca = static_cast<RandomizerCheckArea>(area);
+    auto entry = rcAreaNames.find(rca);
+    const std::string name = (entry != rcAreaNames.end()) ? entry->second : std::string("an unknown place");
+    if (world == d.worldId) {
+        return CustomMessage(name, name, name);  // the static region table is English-only
+    }
+    const std::string p = MsWorldName(d, world);
+    return CustomMessage("%g" + p + "%w's " + name,     // english
+                         name + " von %g" + p + "%w",   // german
+                         name + " de %g" + p + "%w");    // french
+}
+
 // Build a HINT_TYPE_MESSAGE Hint from the real hint-text template(s), substituting `inserts` into
 // their [[n]] slots. Reusing the templates keeps standard rando's exact wording + translations;
 // GetClear() sidesteps the (un-honored) hint-clarity setting. The unchanged StaticHints.cpp
@@ -239,6 +260,86 @@ void MultiShip_BuildStaticHints() {
     // Temple of Time altar (child + adult).
     MsBuildAltar(d, false);
     MsBuildAltar(d, true);
+}
+
+void MultiShip_BuildGossipHints() {
+    MultiShipSeed::Data d = MultiShipSeed::Snapshot();
+    if (!d.ready || d.worldId < 0) {
+        return;
+    }
+    auto ctx = Rando::Context::GetInstance();
+    if (ctx == nullptr) {
+        return;
+    }
+    // No Hints -> leave the gossip stones vanilla (no Context hints; the display path's
+    // registration COND is likewise gated on this being != No Hints).
+    if (ctx->GetOption(RSK_GOSSIP_STONE_HINTS).Is(RO_GOSSIP_STONES_NONE)) {
+        return;
+    }
+    // Render as CLEAR: the engine already applied the chosen distribution, and RSK_HINT_CLARITY's
+    // default index is Obscure(0), which the templates/GetClear read — pin it like the static hints.
+    ctx->GetOption(RSK_HINT_CLARITY).Set(static_cast<uint8_t>(RO_HINT_CLARITY_CLEAR));
+
+    for (const auto& gh : d.gossipHints) {
+        if (gh.stoneWorld != d.worldId) {
+            continue;  // only our own world's gossip stones carry the hints we render
+        }
+        auto it = Rando::StaticData::gossipStoneCheckToHint.find(static_cast<RandomizerCheck>(gh.stone));
+        if (it == Rando::StaticData::gossipStoneCheckToHint.end()) {
+            continue;  // unknown stone (shouldn't happen — the engine ships canonical stones)
+        }
+        const RandomizerHint rh = it->second;
+
+        switch (gh.type) {
+            case MS_GHT_WOTH:
+                ctx->AddHint(rh, MsBuild(rh, { RHT_WAY_OF_THE_HERO }, { MsAreaName(d, gh.area, gh.world) }));
+                break;
+            case MS_GHT_FOOLISH:
+                ctx->AddHint(rh, MsBuild(rh, { RHT_FOOLISH }, { MsAreaName(d, gh.area, gh.world) }));
+                break;
+            case MS_GHT_ITEM: {
+                Rando::Location* loc = Rando::StaticData::GetLocation(static_cast<RandomizerCheck>(gh.check));
+                const CustomMessage item = MsItemName(d, gh.item, gh.itemWorld);
+                const RandomizerHintTextKey key = (loc != nullptr) ? loc->GetHintKey() : RHT_NONE;
+                if (gh.world == d.worldId && key != RHT_NONE) {
+                    // Local location: use its own flavour hint text ("They say that <loc> holds [[1]]").
+                    ctx->AddHint(rh, MsBuild(rh, { key }, { item }));
+                } else {
+                    // Foreign-world (or text-less) location: name the area so the world is explicit.
+                    const int a = (loc != nullptr) ? static_cast<int>(loc->GetArea()) : static_cast<int>(RCAREA_INVALID);
+                    ctx->AddHint(rh, MsBuild(rh, { RHT_CAN_BE_FOUND_AT }, { item, MsAreaName(d, a, gh.world) }));
+                }
+                break;
+            }
+            case MS_GHT_ITEM_AREA: {
+                const CustomMessage item = MsItemName(d, gh.item, gh.itemWorld);
+                const CustomMessage areaName = MsAreaName(d, gh.area, gh.world);
+                const RandomizerCheckArea rca = static_cast<RandomizerCheckArea>(gh.area);
+                const bool dungeon = rca >= RCAREA_DEKU_TREE && rca <= RCAREA_GANONS_CASTLE;
+                // RHT_HOARDS ("<area> hoards <item>") for dungeons, RHT_CAN_BE_FOUND_AT
+                // ("<item> can be found at <area>") for overworld — both take {item, area}.
+                ctx->AddHint(rh, MsBuild(rh, { dungeon ? RHT_HOARDS : RHT_CAN_BE_FOUND_AT }, { item, areaName }));
+                break;
+            }
+            case MS_GHT_TRIAL: {
+                const std::string n = std::to_string(gh.arg);
+                ctx->AddHint(rh, Rando::Hint(rh, { CustomMessage(
+                    "They say that #" + n + " of the ancient trials# must be endured at Ganon's Tower.",
+                    "Man erzählt sich, daß #" + n + " uralte Prüfungen# an Ganons Turm zu bestehen sind.",
+                    "On raconte que #" + n + " anciennes épreuves# attendent à la tour de Ganon.") }));
+                break;
+            }
+            case MS_GHT_JUNK:
+            default: {
+                int j = gh.arg;
+                if (j < 0) j = 0;
+                if (j > 70) j = 70;  // RHT_JUNK01..RHT_JUNK71
+                ctx->AddHint(rh, Rando::Hint(rh, HINT_TYPE_HINT_KEY,
+                                             { static_cast<RandomizerHintTextKey>(RHT_JUNK01 + j) }));
+                break;
+            }
+        }
+    }
 }
 
 #endif // ENABLE_MULTISHIP
